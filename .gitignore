@@ -2,3 +2,6 @@
 rclone.conf
 __pycache__/
 *.pyc
+
+# local-only list of things that must never appear in the public repo (see tests/test_privacy.py)
+tests/private-patterns.txt

@@ -68,6 +68,13 @@ class Container:
     def stop(self):
         _run(["docker", "rm", "-f", self.name])
 
+    def pause(self):
+        """Freeze every process in the container (like a suspend: time keeps running outside)."""
+        _run(["docker", "pause", self.name], check=True)
+
+    def unpause(self):
+        _run(["docker", "unpause", self.name])
+
     def _root(self, *cmd):
         _run(["docker", "exec", self.name, *cmd], check=True)
 

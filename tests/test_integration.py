@@ -8,7 +8,7 @@ test2 = a plain folder (alias remote), good for trash/purge semantics.
 import time
 import unittest
 
-import dockerenv
+from . import dockerenv
 
 CONTAINER = dockerenv.Container()
 
@@ -117,7 +117,7 @@ class TestInstall(IntegrationBase):
         self.assertNotIn("service changed", r.stdout)
 
     def test_unit_tests_pass_inside_the_container(self):
-        self.ok("cd ~/gdrive && python3 -W ignore -m unittest discover -s tests -p 'test_gdrive.py'")
+        self.ok("cd ~/gdrive && python3 -W ignore -m unittest discover -s tests -t . -p 'test_gdrive.py'")
 
 
 class TestNetworkLoss(IntegrationBase):
@@ -145,6 +145,38 @@ class TestNetworkLoss(IntegrationBase):
         self.ok("sudo iptables -D OUTPUT -o lo -p tcp --dport 8080 -j DROP")
         self.wait("cmp -s ~/Drive/test1/f.bin ~/cloud/f.bin", 120, "upload completes after the outage")
         self.wait("gdrive pending", 60, "nothing pending afterwards")
+
+
+class TestSuspendAndFlakyNetwork(IntegrationBase):
+    """Approximations of a laptop suspending or a wifi that comes and goes."""
+
+    def test_flaky_network_while_files_keep_being_written(self):
+        self.webdav_account()
+        for i in range(3):
+            self.ok(f"systemctl --user stop fakecloud; head -c 500000 /dev/urandom > ~/Drive/test1/f{i}.bin; sleep 4; "
+                    "systemctl --user start fakecloud; sleep 4")
+        for i in range(3):
+            self.wait(f"cmp -s ~/Drive/test1/f{i}.bin ~/cloud/f{i}.bin", 90, f"f{i}.bin reached the cloud intact")
+        self.wait("gdrive pending", 60, "nothing pending afterwards")
+
+    def test_freezing_the_whole_machine_like_a_suspend_loses_nothing(self):
+        self.webdav_account()
+        self.ok("head -c 300000 /dev/urandom > ~/Drive/test1/before.bin")
+        self.wait("test -e ~/cloud/before.bin", 60, "first file uploaded")
+        # a write is queued (no network) and then the machine "suspends" for a while
+        self.ok("sudo iptables -I OUTPUT -o lo -p tcp --dport 8080 -j DROP; "
+                "head -c 2000000 /dev/urandom > ~/Drive/test1/during.bin; sleep 5")
+        self.addCleanup(CONTAINER.unpause)
+        CONTAINER.pause()
+        time.sleep(25)
+        CONTAINER.unpause()
+        # resumes with the network still down for a moment, then it returns
+        self.ok("sleep 5; sudo iptables -D OUTPUT -o lo -p tcp --dport 8080 -j DROP")
+        self.wait("cmp -s ~/Drive/test1/during.bin ~/cloud/during.bin", 120, "queued file uploads after resuming")
+        self.ok("head -c 300000 /dev/urandom > ~/Drive/test1/after.bin")
+        self.wait("cmp -s ~/Drive/test1/after.bin ~/cloud/after.bin", 90, "new writes work after resuming")
+        self.wait("gdrive pending", 60, "nothing pending afterwards")
+        self.ok("mount | grep -q 'Drive/test1 '", "the mount is still there")
 
 
 class TestRemove(IntegrationBase):

@@ -53,11 +53,11 @@ Everything is plain `unittest`, so VS Code's Testing panel finds and runs it (in
 
 | What | Command | Time |
 |---|---|---|
-| Unit tests (pure logic: status, blocking rules, rclone log parsing, `rclone.conf` editing, trash handling) | `python3 -m unittest discover -s tests -p test_gdrive.py -v` | seconds |
-| Integration tests in a disposable Docker container | `python3 -m unittest discover -s tests -p test_integration.py -v` | ~10 min |
-| Everything | `python3 -m unittest discover -s tests -v` | ~10 min |
+| Fast tests, no Docker (pure logic, plus a privacy guard for the public repo) | `GDRIVE_NO_DOCKER=1 python3 -m unittest discover -s tests -t . -v` | seconds |
+| Integration tests in a disposable Docker container | `python3 -m unittest discover -s tests -t . -p test_integration.py -v` | ~10 min |
+| Everything | `python3 -m unittest discover -s tests -t . -v` | ~10 min |
 
-In VS Code: open the Testing panel and press "Run Tests", or use **Terminal > Run Test Task** (tasks "Tests: all", "Tests: fast (unit only)" and "Tests: integration (Docker)"). Each integration scenario starts from a clean state, so you can run any of them alone.
+In VS Code: open the Testing panel and press "Run Tests", or use **Terminal > Run Test Task** (tasks "Tests: all", "Tests: fast (no Docker)" and "Tests: integration (Docker)"). Each integration scenario starts from a clean state, so you can run any of them alone.
 
 ### The disposable test environment
 `tests/dockerenv.py` builds `tests/docker/Dockerfile` (Ubuntu 26.04 with systemd and a user session, rclone downloaded from rclone.org), starts a container, copies the repo into it and removes the container at the end. The scenarios run `install.sh`, `gdrive` and `uninstall.sh` against **fake clouds** (a local WebDAV server and a plain folder), so no Google account is needed. They cover install/reinstall, network loss, `remove`, uninstall/reinstall and the trash handling, including killing the tray icon half-way.

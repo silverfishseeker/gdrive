@@ -4,15 +4,15 @@
         {
             "label": "Tests: all",
             "type": "shell",
-            "command": "python3 -m unittest discover -s tests -v",
+            "command": "python3 -m unittest discover -s tests -t . -v",
             "group": { "kind": "test", "isDefault": true },
             "presentation": { "panel": "dedicated", "clear": true },
             "problemMatcher": []
         },
         {
-            "label": "Tests: fast (unit only)",
+            "label": "Tests: fast (no Docker)",
             "type": "shell",
-            "command": "python3 -m unittest discover -s tests -p test_gdrive.py -v",
+            "command": "GDRIVE_NO_DOCKER=1 python3 -m unittest discover -s tests -t . -v",
             "group": "test",
             "presentation": { "panel": "dedicated", "clear": true },
             "problemMatcher": []
@@ -20,7 +20,7 @@
         {
             "label": "Tests: integration (Docker)",
             "type": "shell",
-            "command": "python3 -m unittest discover -s tests -p test_integration.py -v",
+            "command": "python3 -m unittest discover -s tests -t . -p test_integration.py -v",
             "group": "test",
             "presentation": { "panel": "dedicated", "clear": true },
             "problemMatcher": []

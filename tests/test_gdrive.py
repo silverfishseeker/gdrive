@@ -1,4 +1,4 @@
-"""Tests for the pure parts of gdrive. Run: python3 -m unittest discover -s tests"""
+"""Tests for the pure parts of gdrive. Run: python3 -m unittest discover -s tests -t . -p test_gdrive.py"""
 import importlib.machinery
 import importlib.util
 import os
