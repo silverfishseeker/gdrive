@@ -33,7 +33,7 @@ MSG
 fi
 
 # --- apt packages (only the missing ones)
-PKGS=(gir1.2-ayatanaappindicator3-0.1 libnotify-bin fuse3 psmisc)
+PKGS=(gir1.2-ayatanaappindicator3-0.1 fuse3 psmisc)
 MISSING=()
 for p in "${PKGS[@]}"; do dpkg -s "$p" >/dev/null 2>&1 || MISSING+=("$p"); done
 if [ "${#MISSING[@]}" -gt 0 ]; then

@@ -737,12 +737,9 @@ def cmd_tray(_args):
               "error": "dialog-warning-symbolic"}
 
     def notificar(titulo, cuerpo, icono="dialog-warning-symbolic"):
+        """No pop-up notifications on purpose: the icon and its menu show the status; this only logs."""
         nivel = logging.INFO if icono.startswith("dialog-information") else logging.WARNING
         log.log(nivel, "Notice: %s | %s", titulo, cuerpo.replace("\n", " "))
-        try:
-            subprocess.Popen(["notify-send", "-a", "Google Drive", "-i", icono, titulo, cuerpo])
-        except OSError:
-            log.error("Could not show the notification (notify-send)")
 
     class Bandeja(Gtk.Application):
         def __init__(self):
