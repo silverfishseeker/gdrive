@@ -133,5 +133,70 @@ class TestSucios(Base):
         self.assertEqual(self.g.contar_sucios(os.path.join(self.tmp.name, "meta")), 1)
 
 
+class TestPapelera(Base):
+    def setUp(self):
+        super().setUp()
+        self.nombre = f".Trash-{os.getuid()}"
+        self.montaje = self.g.ruta_cuenta("a")
+        self.files = os.path.join(self.montaje, self.nombre, "files")
+        os.makedirs(self.files)
+        os.makedirs(os.path.join(self.montaje, self.nombre, "info"))
+        self.llamadas = []
+        self.p = self.g.Papelera(purgar=lambda r, permanente=False: (self.llamadas.append((r, permanente)) or True, ""))
+
+    def test_espera_a_que_este_estable(self):
+        open(os.path.join(self.files, "x.txt"), "w").close()
+        self.assertEqual(self.p.revisar("a", 0), 0)       # first sight: GNOME may still be moving things
+        self.assertTrue(os.path.exists(os.path.join(self.files, "x.txt")))
+        self.assertEqual(self.p.revisar("a", 3), 1)       # same list again: act
+        self.assertFalse(os.path.exists(os.path.join(self.files, "x.txt")))
+
+    def test_carpeta_se_purga_como_unidad(self):
+        os.makedirs(os.path.join(self.files, "dir"))
+        self.p.revisar("a", 0)
+        self.p.revisar("a", 3)
+        self.assertEqual(self.llamadas, [(f"a:{self.nombre}/files/dir", False)])
+
+    def test_no_repite_el_mismo_elemento(self):
+        os.makedirs(os.path.join(self.files, "dir"))
+        for t in (0, 3, 6, 9):  # the mount may still list it for a while (rclone's view lags)
+            self.p.revisar("a", t)
+        self.assertEqual(len(self.llamadas), 1)
+        self.p.revisar("a", 100)
+        self.assertEqual(len(self.llamadas), 2)
+
+    def test_quita_la_carpeta_vacia_tras_un_rato(self):
+        self.p.revisar("a", 0)
+        self.p.revisar("a", 20)
+        self.assertEqual(self.llamadas, [])
+        self.p.revisar("a", 31)
+        self.assertEqual(self.llamadas, [(f"a:{self.nombre}", True)])
+        self.p.revisar("a", 40)  # not again right away
+        self.assertEqual(len(self.llamadas), 1)
+
+    def test_nueva_basura_reinicia_la_espera(self):
+        self.p.revisar("a", 0)
+        open(os.path.join(self.files, "y"), "w").close()
+        self.p.revisar("a", 25)
+        self.p.revisar("a", 28)  # acts: file removed
+        self.p.revisar("a", 40)  # empty again, the wait starts over
+        self.assertEqual(self.llamadas, [])
+
+    def test_continua_tras_interrupcion(self):
+        """A new instance (the icon was restarted) finds the leftovers and finishes the job."""
+        for n in ("a.txt", "b.txt"):
+            open(os.path.join(self.files, n), "w").close()
+        nueva = self.g.Papelera(purgar=lambda r, permanente=False: (True, ""))
+        nueva.revisar("a", 0)
+        self.assertEqual(nueva.revisar("a", 3), 2)
+        self.assertEqual(os.listdir(self.files), [])
+
+    def test_sin_carpeta_no_hace_nada(self):
+        import shutil
+        shutil.rmtree(os.path.join(self.montaje, self.nombre))
+        self.assertEqual(self.p.revisar("a", 0), 0)
+        self.assertEqual(self.llamadas, [])
+
+
 if __name__ == "__main__":
     unittest.main()

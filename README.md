@@ -30,6 +30,9 @@ gdrive remove alias|email [--force]   # refuses if something is pending or in us
 ```
 The log is at `~/.local/state/gdrive/gdrive.log`.
 
+## Deleting files
+GNOME's Files app "trashes" on a mount by moving files to a hidden `.Trash-<uid>` folder, which for rclone is a real Drive folder. While the tray icon is running, `gdrive` sends what lands there to the **Drive trash** (restore it from drive.google.com) and removes that folder from Drive a few seconds later. These items do not show up in Files' own Trash view. Shift+Delete goes straight to the Drive trash.
+
 ## Uninstall
 ```bash
 ./uninstall.sh            # refuses if something is pending upload

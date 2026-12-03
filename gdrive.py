@@ -644,6 +644,83 @@ def cmd_pending(_args):
     return 1 if hay else 0
 
 
+# ============================================================ GNOME trash -> Drive trash
+class Papelera:
+    """GNOME "trashes" files on a mount by moving them to <mount>/.Trash-<uid>, which for rclone is a
+    real Drive folder. This sends them to the Drive trash instead and then removes that folder from
+    Drive. It keeps no state that matters (the pending work is the folder itself), so after an
+    interruption the next pass simply continues."""
+    VACIA_S = 30     # quiet time before the empty .Trash folder is removed from Drive
+    REPETIR_S = 90   # do not retry the same item sooner (rclone's view of Drive lags by one poll)
+
+    def __init__(self, purgar=None):
+        self.purgar = purgar or self._purgar
+        self.visto = {}
+        self.hecho = {}
+        self.vacia_desde = {}
+
+    @staticmethod
+    def _purgar(remoto, permanente=False):
+        cmd = [RCLONE, "purge"] + (["--drive-use-trash=false"] if permanente else []) + [remoto]
+        r = sh(*cmd)
+        return r.returncode == 0, (r.stderr or "").strip()[-300:]
+
+    def revisar(self, alias, ahora=None):
+        """One pass for one mounted account. Returns how many items were sent to the Drive trash."""
+        ahora = time.monotonic() if ahora is None else ahora
+        nombre = f".Trash-{os.getuid()}"
+        raiz = os.path.join(ruta_cuenta(alias), nombre)
+        if not os.path.isdir(raiz):
+            self.visto.pop(alias, None)
+            self.vacia_desde.pop(alias, None)
+            return 0
+        archivos = os.path.join(raiz, "files")
+        try:
+            entradas = sorted(os.listdir(archivos))
+        except OSError:
+            entradas = []
+        if len(self.hecho) > 1000:
+            self.hecho = {k: t for k, t in self.hecho.items() if ahora - t < self.REPETIR_S}
+
+        if entradas:
+            self.vacia_desde.pop(alias, None)
+            estable = self.visto.get(alias) == entradas  # same list as the last pass: GNOME is done moving
+            self.visto[alias] = entradas
+            if not estable:
+                return 0
+            n = 0
+            for e in entradas:
+                clave = (alias, e)
+                if ahora - self.hecho.get(clave, -1e9) < self.REPETIR_S:
+                    continue
+                self.hecho[clave] = ahora
+                ruta = os.path.join(archivos, e)
+                try:
+                    if os.path.isdir(ruta) and not os.path.islink(ruta):
+                        ok, err = self.purgar(f"{alias}:{nombre}/files/{e}")  # the folder goes as one unit
+                        if not ok:
+                            raise OSError(err)
+                    else:
+                        os.remove(ruta)  # through the mount: rclone sends it to the Drive trash
+                    n += 1
+                except OSError as ex:
+                    log.error("Trash: could not send %s:%s to the Drive trash: %s", alias, e, ex)
+            if n:
+                log.info("Trash: %d item(s) of %s sent to the Drive trash", n, alias)
+            return n
+
+        self.visto.pop(alias, None)
+        desde = self.vacia_desde.setdefault(alias, ahora)
+        if ahora - desde >= self.VACIA_S and ahora - self.hecho.get((alias, ""), -1e9) >= self.REPETIR_S:
+            self.hecho[(alias, "")] = ahora
+            ok, err = self.purgar(f"{alias}:{nombre}", permanente=True)
+            if ok:
+                log.info("Trash: the empty %s folder was removed from Drive %s", nombre, alias)
+            else:
+                log.error("Trash: could not remove %s from Drive %s: %s", nombre, alias, err)
+        return 0
+
+
 # ============================================================ tray icon
 def cmd_tray(_args):
     import gi
@@ -680,6 +757,7 @@ def cmd_tray(_args):
             self.sin_autorizacion_hasta = {}  # alias -> instant (monotonic)
             self.dedupe_reciente = {}
             self.nivel_anterior = {}
+            self.papelera = Papelera()
 
         def do_startup(self):
             Gtk.Application.do_startup(self)
@@ -710,6 +788,12 @@ def cmd_tray(_args):
                         e["sin_autorizacion"] = True
                         e["nivel"] = "error"
                     estados.append(e)
+                for e in estados:
+                    if e["montada"]:
+                        try:
+                            self.papelera.revisar(e["alias"])
+                        except Exception:  # never let the worker thread die
+                            log.exception("Trash: unexpected error")
                 GLib.idle_add(self.aplicar, estados)
                 time.sleep(INTERVALO_S)
 

@@ -56,16 +56,18 @@ sed "s|@HOME@|$HOME|" "$HERE/es.silver.GdriveBandeja.desktop" > ~/.local/share/a
 cp ~/.local/share/applications/es.silver.GdriveBandeja.desktop ~/.config/autostart/
 systemctl --user daemon-reload
 
-# --- tray icon
+# --- tray icon (restarted so it runs the installed version)
 pkill -f "gdrive bandeja" 2>/dev/null || true   # leftover from the old Spanish command name
-if ! pgrep -f "gdrive tray" >/dev/null && [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
+pkill -f "gdrive tray" 2>/dev/null || true
+sleep 1
+if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
     # Clean environment: from a VS Code (snap) terminal, its variables make GTK abort.
     setsid env -u GSETTINGS_SCHEMA_DIR -u GTK_EXE_PREFIX -u GTK_PATH -u GTK_IM_MODULE_FILE -u GTK_MODULES \
         -u LOCPATH -u XDG_DATA_DIRS XDG_DATA_DIRS="${XDG_DATA_DIRS_VSCODE_SNAP_ORIG:-/usr/share/ubuntu:/usr/share/gnome:/usr/local/share/:/usr/share/}" \
         ~/.local/bin/gdrive tray >/dev/null 2>&1 < /dev/null &
-    echo "Tray icon started."
+    echo "Tray icon (re)started."
 fi
 
 echo "Installed."
-[ -z "$SERVICE_CHANGED" ] || echo "The service changed: mounted accounts will use it after their service restarts or after you log out and in."
+[ -z "$SERVICE_CHANGED" ] || echo "The service changed: restart each account to apply it (check \"gdrive list\" first): systemctl --user restart rclone-drive@<alias>"
 echo "To add an account: gdrive add"
