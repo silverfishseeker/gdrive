@@ -64,23 +64,6 @@ def iniciar_registro(origen):
         "Error no controlado en hilo %s", a.thread.name if a.thread else "?",
         exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
 
-PLANTILLA = """\
-[Unit]
-Description=Google Drive (%i) con rclone
-
-[Service]
-Type=notify
-EnvironmentFile=%h/.config/gdrive-cuentas/cliente.env
-ExecStartPre=-/usr/bin/fusermount3 -uz %h/Drive/%i
-ExecStartPre=-/usr/bin/chmod u+w %h/Drive/%i
-ExecStart=/usr/local/bin/rclone mount %i: %h/Drive/%i --vfs-cache-mode full --vfs-cache-max-size 10G --vfs-cache-max-age 72h --poll-interval 1m --rc --rc-addr unix://%t/rclone-drive-%i.sock
-ExecStopPost=-/usr/bin/chmod a-w %h/Drive/%i
-Restart=on-failure
-RestartSec=15
-
-[Install]
-WantedBy=default.target
-"""
 
 
 class Fallo(Exception):
@@ -156,19 +139,10 @@ def proteger(alias):
             pass  # montaje colgado: el servicio lo limpia al arrancar
 
 
-def asegurar_plantilla():
-    actual = None
-    if os.path.exists(UNIT):
-        with open(UNIT, encoding="utf-8") as f:
-            actual = f.read()
-    if actual == PLANTILLA:
-        return False
-    os.makedirs(os.path.dirname(UNIT), exist_ok=True)
-    with open(UNIT, "w", encoding="utf-8") as f:
-        f.write(PLANTILLA)
-    systemctl("daemon-reload")
-    log.info("Plantilla del servicio %s", "actualizada" if actual is not None else "creada")
-    return actual is not None
+def comprobar_instalacion():
+    """El servicio lo instala install.sh; aquí solo se avisa si falta."""
+    if not os.path.exists(UNIT):
+        raise Fallo("Falta el servicio de systemd. Ejecuta install.sh desde la carpeta del proyecto.")
 
 
 def _leer_cliente():
@@ -481,8 +455,6 @@ def crear_remoto(nombre, cid, sec):
 
 def activar(alias, email, registrada):
     proteger(alias)
-    if asegurar_plantilla():
-        print("Aviso: se ha actualizado el servicio; las demás cuentas lo usarán tras cerrar sesión y volver a entrar.")
     systemctl("enable", "--now", servicio(alias))
     if not registrada:
         guardar_cuentas(leer_cuentas() + [(alias, email)])
@@ -506,6 +478,7 @@ def cmd_add(args):
     if args and not pedido:
         raise Fallo("Alias vacío.")
     cuentas = dict(leer_cuentas())
+    comprobar_instalacion()
     cid, sec = cargar_cliente()  # el servicio también lo necesita
 
     if pedido in cuentas:  # cuenta ya registrada: solo reactivar
@@ -621,8 +594,6 @@ def cmd_list(_args):
     if not cuentas:
         print("No hay cuentas registradas.")
         return 0
-    if asegurar_plantilla():
-        print("Se ha actualizado el servicio: cierra sesión y vuelve a entrar para que las cuentas lo usen.\n")
     for alias, _e in cuentas:
         proteger(alias)
     for alias, email in cuentas:
@@ -865,8 +836,22 @@ def cmd_bandeja(_args):
     return Bandeja().run([sys.argv[0]])
 
 
+def cmd_pendientes(_args):
+    """Para uninstall.sh: sale con 1 si alguna cuenta tiene algo pendiente o en uso."""
+    hay = False
+    for alias, email in leer_cuentas():
+        motivos = motivos_bloqueo(estado_cuenta(alias, email, con_procesos=True))
+        if motivos:
+            hay = True
+            print(f"La cuenta '{alias}' tiene cosas pendientes o en uso:")
+            for m in motivos:
+                print("  - " + m)
+    return 1 if hay else 0
+
+
 ORDENES = {"add": cmd_add, "remove": cmd_remove, "list": cmd_list,
-           "reconectar": cmd_reconectar, "bandeja": cmd_bandeja}
+           "reconectar": cmd_reconectar, "bandeja": cmd_bandeja,
+           "pendientes": cmd_pendientes}
 
 
 def main(argv):

@@ -1,1 +1,4 @@
-claves_rclone.txt
+*.env
+rclone.conf
+__pycache__/
+*.pyc

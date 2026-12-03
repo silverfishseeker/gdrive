@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Google Drive (icono)
+Comment=Estado de las cuentas de Google Drive montadas con rclone
+Exec=@HOME@/.local/bin/gdrive bandeja
+Icon=folder-remote
+Terminal=false
+Categories=Network;FileTransfer;

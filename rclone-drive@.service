@@ -1,0 +1,15 @@
+[Unit]
+Description=Google Drive (%i) con rclone
+
+[Service]
+Type=notify
+EnvironmentFile=%h/.config/gdrive-cuentas/cliente.env
+ExecStartPre=-/usr/bin/fusermount3 -uz %h/Drive/%i
+ExecStartPre=-/usr/bin/chmod u+w %h/Drive/%i
+ExecStart=/usr/local/bin/rclone mount %i: %h/Drive/%i --vfs-cache-mode full --vfs-cache-max-size 10G --vfs-cache-max-age 72h --poll-interval 1m --rc --rc-addr unix://%t/rclone-drive-%i.sock
+ExecStopPost=-/usr/bin/chmod a-w %h/Drive/%i
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=default.target
