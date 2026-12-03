@@ -1,4 +1,4 @@
-"""Pruebas de las partes puras de gdrive. Ejecutar: python3 -m unittest discover -s tests"""
+"""Tests for the pure parts of gdrive. Run: python3 -m unittest discover -s tests"""
 import importlib.machinery
 import importlib.util
 import os
@@ -51,12 +51,12 @@ class TestTexto(Base):
     def test_motivos(self):
         self.assertEqual(self.g.motivos_bloqueo(estado()), [])
         self.assertEqual(len(self.g.motivos_bloqueo(estado(subidas=2, procesos=["nautilus"]))), 2)
-        self.assertEqual(len(self.g.motivos_bloqueo(estado(rc=False))), 1)  # activo pero sin rc
+        self.assertEqual(len(self.g.motivos_bloqueo(estado(rc=False))), 1)  # active but no rc
 
     def test_texto_estado(self):
-        self.assertEqual(self.g.texto_estado(estado()), "Al día")
-        self.assertTrue(self.g.texto_estado(estado(montada=False)).startswith("No montada"))
-        self.assertIn("Subiendo 2", self.g.texto_estado(estado(subidas=2)))
+        self.assertEqual(self.g.texto_estado(estado()), "Up to date")
+        self.assertTrue(self.g.texto_estado(estado(montada=False)).startswith("Not mounted"))
+        self.assertIn("Uploading 2", self.g.texto_estado(estado(subidas=2)))
 
     def test_global(self):
         self.assertEqual(self.g.estado_global([])[0], "ok")
@@ -105,7 +105,7 @@ class TestConfiguracion(Base):
         txt = open(self.g.RCLONE_CONF).read()
         self.assertNotIn("client_secret", txt)
         self.assertIn("token = T", txt)
-        self.assertIn("client_id = OTRO", txt)  # remotos que no son de gdrive no se tocan
+        self.assertIn("client_id = OTRO", txt)  # remotes that are not gdrive's are left alone
 
     def test_cliente_permisos(self):
         self.g._escribir_cliente("ID", "SEC")
@@ -129,7 +129,7 @@ class TestSucios(Base):
             with open(os.path.join(d, n), "w") as f:
                 json.dump({"Dirty": sucio}, f)
         with open(os.path.join(d, "roto"), "w") as f:
-            f.write("no es json")
+            f.write("not json")
         self.assertEqual(self.g.contar_sucios(os.path.join(self.tmp.name, "meta")), 1)
 
 

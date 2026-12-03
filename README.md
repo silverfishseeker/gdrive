@@ -25,10 +25,10 @@ It can be run repeatedly and does not touch accounts or tokens. It asks for `sud
 ```bash
 gdrive add [alias]                    # add the account you choose in the browser
 gdrive list                           # accounts, status and pending items
-gdrive reconectar alias|email         # re-authorize if Google revoked access
+gdrive reconnect alias|email         # re-authorize if Google revoked access
 gdrive remove alias|email [--force]   # refuses if something is pending or in use
 ```
-The program's messages are in Spanish. The log is at `~/.local/state/gdrive/gdrive.log`.
+The log is at `~/.local/state/gdrive/gdrive.log`.
 
 ## Uninstall
 ```bash

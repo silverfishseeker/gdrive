@@ -1,5 +1,5 @@
 [Unit]
-Description=Google Drive (%i) con rclone
+Description=Google Drive (%i) with rclone
 
 [Service]
 Type=notify

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Silver Gdrive
-Comment=Estado de las cuentas de Google Drive montadas con rclone
-Exec=@HOME@/.local/bin/gdrive bandeja
+Comment=Status of the Google Drive accounts mounted with rclone
+Exec=@HOME@/.local/bin/gdrive tray
 Icon=es.silver.GdriveBandeja
 Terminal=false
 Categories=Network;FileTransfer;

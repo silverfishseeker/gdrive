@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""gdrive: cuentas de Google Drive montadas con rclone (órdenes + icono en la barra).
+"""gdrive: Google Drive accounts mounted with rclone (commands + tray icon).
 
-Uso:
-  gdrive add [alias]                     añade la cuenta que elijas en el navegador (o reactiva una ya registrada)
-  gdrive remove alias|correo [--force]   quita la cuenta; se niega si hay algo pendiente
-  gdrive list                            cuentas, estado y lo pendiente
-  gdrive reconectar alias|correo         vuelve a autorizar una cuenta (si Google invalidó el acceso)
-  gdrive bandeja                         icono en la barra (lo lanza el inicio de sesión)
+Usage:
+  gdrive add [alias]                     add the account you pick in the browser (or reactivate a registered one)
+  gdrive remove alias|email [--force]    remove the account; refuses if anything is pending
+  gdrive list                            accounts, status and pending items
+  gdrive reconnect alias|email           authorize an account again (if Google invalidated access)
+  gdrive tray                            tray icon (started at login)
+  gdrive pending                         exit code 1 if any account has pending items (used by uninstall.sh)
 
-Cada cuenta = un remoto de rclone + la carpeta ~/Drive/<alias> + el servicio rclone-drive@<alias>.
-Registro de eventos: ~/.local/state/gdrive/gdrive.log
-El ID y el secreto de cliente están SOLO en ~/.config/gdrive-cuentas/cliente.env
-(rclone.conf guarda únicamente los tokens de cada cuenta).
+Each account = one rclone remote + the folder ~/Drive/<alias> + the service rclone-drive@<alias>.
+Event log: ~/.local/state/gdrive/gdrive.log
+The client ID and secret live ONLY in ~/.config/gdrive-cuentas/cliente.env
+(rclone.conf holds just each account's tokens).
 """
 import getpass
 import http.client
@@ -47,7 +48,7 @@ log = logging.getLogger("gdrive")
 
 
 def iniciar_registro(origen):
-    """Registro en archivo (rota a 1 MB, guarda 3 antiguos). Nunca se apuntan secretos."""
+    """Log to a file (rotates at 1 MB, keeps 3 old ones). Secrets are never written."""
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     h = logging.handlers.RotatingFileHandler(LOG, maxBytes=1_000_000, backupCount=3, encoding="utf-8")
     h.setFormatter(logging.Formatter(f"%(asctime)s %(levelname)-7s [{origen}] %(message)s",
@@ -56,21 +57,20 @@ def iniciar_registro(origen):
     log.setLevel(logging.INFO)
 
     def sin_capturar(tipo, valor, traza):
-        log.critical("Error no controlado", exc_info=(tipo, valor, traza))
+        log.critical("Unhandled error", exc_info=(tipo, valor, traza))
         sys.__excepthook__(tipo, valor, traza)
 
     sys.excepthook = sin_capturar
     threading.excepthook = lambda a: log.critical(
-        "Error no controlado en hilo %s", a.thread.name if a.thread else "?",
+        "Unhandled error in thread %s", a.thread.name if a.thread else "?",
         exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
-
 
 
 class Fallo(Exception):
     pass
 
 
-# ============================================================ utilidades
+# ============================================================ utilities
 def sh(*cmd, entrada=None, salida=True):
     return subprocess.run(list(cmd), input=entrada, text=True,
                           stdout=subprocess.PIPE if salida else None,
@@ -126,7 +126,7 @@ def resolver(q):
 
 
 def proteger(alias):
-    """Carpeta de montaje en solo lectura mientras no está montada."""
+    """Mount folder is read-only while nothing is mounted on it."""
     ruta = ruta_cuenta(alias)
     try:
         os.makedirs(ruta, exist_ok=True)
@@ -136,13 +136,13 @@ def proteger(alias):
         try:
             os.chmod(ruta, 0o555)
         except OSError:
-            pass  # montaje colgado: el servicio lo limpia al arrancar
+            pass  # stale mount: the service cleans it up on start
 
 
 def comprobar_instalacion():
-    """El servicio lo instala install.sh; aquí solo se avisa si falta."""
+    """install.sh installs the service; here we only complain if it is missing."""
     if not os.path.exists(UNIT):
-        raise Fallo("Falta el servicio de systemd. Ejecuta install.sh desde la carpeta del proyecto.")
+        raise Fallo("The systemd service is missing. Run install.sh from the project folder.")
 
 
 def _leer_cliente():
@@ -165,11 +165,11 @@ def _escribir_cliente(cid, sec):
     fd = os.open(CLIENTE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(f"{VAR_ID}={cid}\n{VAR_SECRETO}={sec}\n")
-    log.info("Guardados ID y secreto de cliente en %s (el secreto no se registra)", CLIENTE)
+    log.info("Client ID and secret saved to %s (the secret is not logged)", CLIENTE)
 
 
 def quitar_cliente_de_conf():
-    """Borra client_id/client_secret de los remotos de gdrive en rclone.conf (quedan solo en cliente.env)."""
+    """Remove client_id/client_secret from gdrive's remotes in rclone.conf (they stay only in cliente.env)."""
     if not _leer_cliente() or not os.path.exists(RCLONE_CONF):
         return
     alias = {a for a, _e in leer_cuentas()}
@@ -188,7 +188,7 @@ def quitar_cliente_de_conf():
     if not quitadas:
         return
     _reescribir_conf(nuevas)
-    log.info("Quitadas %d copias del ID/secreto de rclone.conf (ahora solo en cliente.env)", quitadas)
+    log.info("Removed %d copies of the ID/secret from rclone.conf (now only in cliente.env)", quitadas)
 
 
 def _reescribir_conf(lineas):
@@ -200,7 +200,7 @@ def _reescribir_conf(lineas):
 
 
 def renombrar_remoto(viejo, nuevo):
-    """rclone no tiene 'config rename': se cambia la cabecera [viejo] por [nuevo] en rclone.conf."""
+    """rclone has no 'config rename': the [old] header is replaced by [new] in rclone.conf."""
     with open(RCLONE_CONF, encoding="utf-8") as f:
         lineas = f.readlines()
     hechas = 0
@@ -209,28 +209,28 @@ def renombrar_remoto(viejo, nuevo):
             lineas[i] = f"[{nuevo}]\n"
             hechas += 1
     if hechas != 1:
-        raise Fallo("No se pudo renombrar el remoto en rclone.conf.")
+        raise Fallo("Could not rename the remote in rclone.conf.")
     _reescribir_conf(lineas)
 
 
 def cargar_cliente(preguntar=True):
-    """Devuelve (id, secreto) y los deja en el entorno para rclone. Si faltan, los pide (una sola vez)."""
+    """Return (id, secret) and put them in the environment for rclone. If missing, ask once."""
     c = _leer_cliente()
     if not c:
         if not preguntar:
             return None
-        print("Primera vez: hace falta el ID y el secreto de cliente de tu app de Google Cloud.")
-        cid = input("ID de cliente: ").strip()
-        sec = getpass.getpass("Secreto de cliente (no se muestra): ").strip()
+        print("First time: the client ID and secret of your Google Cloud app are needed.")
+        cid = input("Client ID: ").strip()
+        sec = getpass.getpass("Client secret (not shown): ").strip()
         if not cid or not sec:
-            raise Fallo("ID o secreto vacío.")
+            raise Fallo("Empty ID or secret.")
         _escribir_cliente(cid, sec)
         c = (cid, sec)
     os.environ[VAR_ID], os.environ[VAR_SECRETO] = c
     return c
 
 
-# ============================================================ estado
+# ============================================================ status
 class _UnixHTTP(http.client.HTTPConnection):
     def __init__(self, ruta, timeout):
         super().__init__("localhost", timeout=timeout)
@@ -267,6 +267,7 @@ def contar_sucios_cache(carpeta, ttl=60):
 
 
 def contar_sucios(carpeta):
+    """Count cached files marked "Dirty" (not uploaded yet) in rclone's metadata folder."""
     n = 0
     for raiz, _d, archivos in os.walk(carpeta):
         for a in archivos:
@@ -325,49 +326,49 @@ def pendiente_de_subir(e):
 def motivos_bloqueo(e):
     m = []
     if e["subidas"]:
-        m.append(f"{e['subidas']} archivo(s) esperando subida o subiéndose")
+        m.append(f"{e['subidas']} file(s) waiting to upload or uploading")
     if e["errores"]:
-        m.append(f"{e['errores']} archivo(s) con error de subida (rclone los reintenta)")
+        m.append(f"{e['errores']} file(s) with upload errors (rclone keeps retrying)")
     if e["sucios"]:
-        m.append(f"{e['sucios']} archivo(s) en la caché sin subir todavía")
+        m.append(f"{e['sucios']} file(s) in the cache not uploaded yet")
     if e["procesos"]:
-        m.append("carpeta en uso por: " + ", ".join(e["procesos"]) +
-                 " (copia en curso, archivo abierto o terminal dentro)")
+        m.append("folder in use by: " + ", ".join(e["procesos"]) +
+                 " (copy in progress, open file or terminal inside)")
     if e["activo"] and not e["rc"]:
-        m.append("no se puede consultar a rclone (¿servicio antiguo? ejecuta 'gdrive list' y cierra sesión)")
+        m.append("cannot query rclone (old service? run 'gdrive list' and log out and in)")
     return m
 
 
 def texto_estado(e):
     if not e["montada"]:
-        return "No montada" + (f" · {e['sucios']} sin subir en la caché" if e["sucios"] else "")
+        return "Not mounted" + (f" · {e['sucios']} not uploaded in the cache" if e["sucios"] else "")
     p = []
     if e["sin_autorizacion"]:
-        p.append(f"sin autorización: ejecuta 'gdrive reconectar {e['alias']}'")
+        p.append(f"not authorized: run 'gdrive reconnect {e['alias']}'")
     if e["subidas"]:
-        p.append(f"subiendo {e['subidas']}")
+        p.append(f"uploading {e['subidas']}")
     if e["bajadas"]:
-        p.append(f"bajando {e['bajadas']}")
+        p.append(f"downloading {e['bajadas']}")
     if e["errores"]:
-        p.append(f"{e['errores']} con error")
+        p.append(f"{e['errores']} with errors")
     if e["sucios"]:
-        p.append(f"{e['sucios']} sin subir en la caché")
+        p.append(f"{e['sucios']} not uploaded in the cache")
     if not e["rc"]:
-        p.append("sin respuesta de rclone")
-    return (p[0][0].upper() + ", ".join(p)[1:]) if p else "Al día"
+        p.append("no response from rclone")
+    return (p[0][0].upper() + ", ".join(p)[1:]) if p else "Up to date"
 
 
 def estado_global(estados):
     if not estados:
-        return "ok", "Google Drive: sin cuentas"
+        return "ok", "Google Drive: no accounts"
     if any(e["nivel"] == "error" for e in estados):
-        return "error", "Google Drive: hay problemas"
+        return "error", "Google Drive: there are problems"
     if any(e["nivel"] == "sync" for e in estados):
-        return "sync", "Google Drive: sincronizando"
-    return "ok", "Google Drive: todo al día"
+        return "sync", "Google Drive: syncing"
+    return "ok", "Google Drive: all up to date"
 
 
-# ============================================================ duplicados
+# ============================================================ duplicates
 _RE_DUP = re.compile(r"ERROR\s*:\s*(.+?): duplicate normalized names detected")
 
 
@@ -400,8 +401,8 @@ def deduplicar(alias, carpeta="", recursivo=True):
     return r.returncode, renombrados, borrados, texto
 
 
-# ============================================================ órdenes
-TEMPORAL = "gdrive-nueva"  # nombre del remoto mientras se autoriza y aún no se sabe el correo
+# ============================================================ commands
+TEMPORAL = "gdrive-nueva"  # remote name while authorizing, before the email is known
 
 
 def normalizar_alias(a):
@@ -409,13 +410,13 @@ def normalizar_alias(a):
 
 
 def acceso_ok(alias):
-    print("Comprobando acceso...")
+    print("Checking access...")
     return sh(RCLONE, "lsd", f"{alias}:").returncode == 0
 
 
 def correo_de(alias):
-    """Correo de la cuenta autorizada en el remoto (lo pregunta a la API de Drive)."""
-    sh(RCLONE, "lsd", f"{alias}:")  # refresca el token si hace falta
+    """Email of the account authorized in the remote (asked to the Drive API)."""
+    sh(RCLONE, "lsd", f"{alias}:")  # refreshes the token if needed
     try:
         dump = json.loads(sh(RCLONE, "config", "dump").stdout or "{}")
         token = json.loads(dump.get(alias, {}).get("token", "{}")).get("access_token")
@@ -430,27 +431,27 @@ def correo_de(alias):
 
 
 def crear_remoto(nombre, cid, sec):
-    """Crea y autoriza el remoto. Si se cancela o falla, no deja nada a medias."""
-    print("\n>>> Se abrirá el navegador: elige la cuenta de Google que quieras añadir.")
-    print(">>> Si se abre en una ventana de Chrome con otra cuenta, en la pantalla de Google pulsa")
-    print(">>> «Usar otra cuenta», o copia el enlace http://127.0.0.1:53682/auth?... que sale abajo")
-    print(">>> y pégalo en la ventana de Chrome de la cuenta correcta. No cierres esta terminal.")
-    print(">>> Si sale 'Google no ha verificado esta aplicación': Configuración avanzada -> Ir a rclone (no seguro).")
-    print(">>> Para cancelar: Ctrl+C (no queda nada a medias).\n")
+    """Create and authorize the remote. If cancelled or failed, leave nothing half-done."""
+    print("\n>>> The browser will open: pick the Google account you want to add.")
+    print(">>> If it opens in a Chrome window with another account, on Google's screen click")
+    print(">>> \"Use another account\", or copy the link http://127.0.0.1:53682/auth?... shown below")
+    print(">>> and paste it into the Chrome window of the right account. Do not close this terminal.")
+    print(">>> If it says 'Google hasn't verified this app': Advanced -> Go to rclone (unsafe).")
+    print(">>> To cancel: Ctrl+C (nothing is left half-done).\n")
     ok = False
     try:
         r = subprocess.run([RCLONE, "config", "create", nombre, "drive",
                             "client_id", cid, "client_secret", sec, "scope", "drive"],
-                           stdout=subprocess.DEVNULL)  # stdout llevaría el token: no se muestra
+                           stdout=subprocess.DEVNULL)  # stdout would carry the token: not shown
         ok = r.returncode == 0 and acceso_ok(nombre)
     except KeyboardInterrupt:
         pass
     finally:
         if not ok and nombre in remotos():
             sh(RCLONE, "config", "delete", nombre)
-            log.warning("add: autorización cancelada o fallida; remoto a medias borrado")
+            log.warning("add: authorization cancelled or failed; half-created remote deleted")
     if not ok:
-        raise Fallo("Autorización cancelada o fallida. No ha quedado nada a medias: repite 'gdrive add'.")
+        raise Fallo("Authorization cancelled or failed. Nothing was left half-done: repeat 'gdrive add'.")
 
 
 def activar(alias, email, registrada):
@@ -461,59 +462,59 @@ def activar(alias, email, registrada):
     quitar_cliente_de_conf()
     for _ in range(10):
         if os.path.ismount(ruta_cuenta(alias)):
-            print(f"Listo: {email} montada en {ruta_cuenta(alias)}")
-            log.info("add %s: %s, montada en %s", email, "reactivada" if registrada else "añadida", ruta_cuenta(alias))
+            print(f"Done: {email} mounted at {ruta_cuenta(alias)}")
+            log.info("add %s: %s, mounted at %s", email, "reactivated" if registrada else "added", ruta_cuenta(alias))
             return 0
         time.sleep(1)
-    log.warning("add %s: servicio activado pero no aparece montada", email)
-    print("Aviso: el servicio está activado pero aún no aparece montado.")
-    print(f"Mira: journalctl --user -u {servicio(alias)} -n 30 --no-pager")
+    log.warning("add %s: service enabled but not mounted yet", email)
+    print("Warning: the service is enabled but it is not mounted yet.")
+    print(f"Look at: journalctl --user -u {servicio(alias)} -n 30 --no-pager")
     return 0
 
 
 def cmd_add(args):
     if len(args) > 1 or (args and "@" in args[0]):
-        raise Fallo("Uso: gdrive add [alias]   (la cuenta se elige en el navegador)")
+        raise Fallo("Usage: gdrive add [alias]   (the account is picked in the browser)")
     pedido = normalizar_alias(args[0]) if args else None
     if args and not pedido:
-        raise Fallo("Alias vacío.")
+        raise Fallo("Empty alias.")
     cuentas = dict(leer_cuentas())
     comprobar_instalacion()
-    cid, sec = cargar_cliente()  # el servicio también lo necesita
+    cid, sec = cargar_cliente()  # the service needs it too
 
-    if pedido in cuentas:  # cuenta ya registrada: solo reactivar
+    if pedido in cuentas:  # already registered account: just reactivate
         if pedido not in remotos() or not acceso_ok(pedido):
-            raise Fallo(f"La cuenta '{pedido}' no tiene acceso a Drive. Vuelve a autorizarla: gdrive reconectar {pedido}")
+            raise Fallo(f"Account '{pedido}' has no access to Drive. Authorize it again: gdrive reconnect {pedido}")
         return activar(pedido, cuentas[pedido], registrada=True)
 
-    log.info("add: inicio%s", f" (alias pedido {pedido})" if pedido else "")
+    log.info("add: start%s", f" (requested alias {pedido})" if pedido else "")
     if TEMPORAL in remotos():
         sh(RCLONE, "config", "delete", TEMPORAL)
     crear_remoto(TEMPORAL, cid, sec)
     try:
         email = correo_de(TEMPORAL)
         if not email:
-            raise Fallo("No se pudo saber qué cuenta se ha autorizado (¿sin conexión?). Repite 'gdrive add'.")
-        print(f"Cuenta autorizada: {email}")
+            raise Fallo("Could not tell which account was authorized (offline?). Repeat 'gdrive add'.")
+        print(f"Authorized account: {email}")
         for a, e in cuentas.items():
             if e == email:
-                raise Fallo(f"{email} ya está añadida como '{a}'. No se ha cambiado nada.")
+                raise Fallo(f"{email} is already added as '{a}'. Nothing was changed.")
         alias = pedido or normalizar_alias(email.split("@")[0])
         while True:
             if alias and alias not in cuentas and alias != TEMPORAL:
                 if alias not in remotos():
                     break
-                if not acceso_ok(alias):  # restos de un intento anterior que no terminó
+                if not acceso_ok(alias):  # leftovers of an earlier attempt that did not finish
                     sh(RCLONE, "config", "delete", alias)
-                    log.warning("add: remoto '%s' a medias de un intento anterior, borrado", alias)
+                    log.warning("add: half-created remote '%s' from an earlier attempt, deleted", alias)
                     break
-            alias = normalizar_alias(input(f"El nombre '{alias}' ya está en uso. Escribe otro alias: "))
+            alias = normalizar_alias(input(f"The name '{alias}' is already in use. Type another alias: "))
         renombrar_remoto(TEMPORAL, alias)
     except BaseException:
         if TEMPORAL in remotos():
             sh(RCLONE, "config", "delete", TEMPORAL)
         raise
-    log.info("add %s: remoto '%s' creado y autorizado", email, alias)
+    log.info("add %s: remote '%s' created and authorized", email, alias)
     return activar(alias, email, registrada=False)
 
 
@@ -521,43 +522,43 @@ def cmd_remove(args):
     force = any(a in ("--force", "-f") for a in args)
     resto = [a for a in args if a not in ("--force", "-f")]
     if len(resto) != 1 or resto[0].startswith("-"):
-        raise Fallo("Uso: gdrive remove alias|correo [--force]")
+        raise Fallo("Usage: gdrive remove alias|email [--force]")
     cuenta = resolver(resto[0])
     if not cuenta:
         q = resto[0]
         if q in remotos() and not os.path.ismount(ruta_cuenta(q)):
-            # restos de un 'add' que no terminó: remoto sin cuenta registrada
-            if input(f"'{q}' no es una cuenta registrada, pero hay un remoto suelto con ese nombre. "
-                     "¿Borrarlo? [s/N] ").strip().lower() in ("s", "y"):
+            # leftovers of an 'add' that did not finish: remote without a registered account
+            if input(f"'{q}' is not a registered account, but there is a stray remote with that name. "
+                     "Delete it? [y/N] ").strip().lower() in ("y", "yes"):
                 sh(RCLONE, "config", "delete", q)
                 for sub in ("vfs", "vfsMeta"):
                     shutil.rmtree(os.path.join(CACHE, sub, q), ignore_errors=True)
-                log.warning("remove %s: remoto suelto borrado", q)
-                print(f"Remoto suelto '{q}' borrado.")
+                log.warning("remove %s: stray remote deleted", q)
+                print(f"Stray remote '{q}' deleted.")
             return 0
-        raise Fallo(f"No hay ninguna cuenta '{q}' (mira 'gdrive list').")
+        raise Fallo(f"There is no account '{q}' (see 'gdrive list').")
     alias, email = cuenta
 
     e = estado_cuenta(alias, email, con_procesos=True)
     motivos = motivos_bloqueo(e)
-    log.info("remove %s (%s)%s: inicio", alias, email, " --force" if force else "")
+    log.info("remove %s (%s)%s: start", alias, email, " --force" if force else "")
     if motivos:
-        log.warning("remove %s: pendiente: %s", alias, "; ".join(motivos))
-        print(f"La cuenta '{alias}' tiene cosas pendientes o no se puede comprobar:")
+        log.warning("remove %s: pending: %s", alias, "; ".join(motivos))
+        print(f"Account '{alias}' has pending items or cannot be checked:")
         for m in motivos:
             print("  - " + m)
         if not force:
-            print("No se ha hecho nada. Espera a que termine (mira 'gdrive list') y repite.")
-            print(f"Para quitarla igualmente PERDIENDO lo pendiente: gdrive remove {alias} --force")
-            log.info("remove %s: bloqueado, no se ha hecho nada", alias)
+            print("Nothing was done. Wait for it to finish (see 'gdrive list') and repeat.")
+            print(f"To remove it anyway LOSING what is pending: gdrive remove {alias} --force")
+            log.info("remove %s: blocked, nothing was done", alias)
             return 1
-        print("ATENCIÓN: con --force se perderá todo lo que esté pendiente de subir.")
+        print("WARNING: with --force everything pending upload will be lost.")
 
-    r = input(f"¿Quitar la cuenta '{alias}' (montaje, remoto y caché)? "
-              "No borra nada de tu Drive en la nube. [s/N] ").strip()
-    if r.lower() not in ("s", "y"):
-        print("Cancelado. No se ha hecho nada.")
-        log.info("remove %s: cancelado por el usuario", alias)
+    r = input(f"Remove account '{alias}' (mount, remote and cache)? "
+              "Nothing is deleted from your Drive in the cloud. [y/N] ").strip()
+    if r.lower() not in ("y", "yes"):
+        print("Cancelled. Nothing was done.")
+        log.info("remove %s: cancelled by the user", alias)
         return 0
 
     ruta = ruta_cuenta(alias)
@@ -565,11 +566,11 @@ def cmd_remove(args):
     if not force:
         if contar_sucios(e["meta"]):
             systemctl("start", servicio(alias))
-            raise Fallo("Han aparecido archivos pendientes justo al parar. Se ha vuelto a montar "
-                        "para que se suban. No se ha borrado nada.")
+            raise Fallo("Pending files appeared just as it was stopping. It was mounted again "
+                        "so they get uploaded. Nothing was deleted.")
         if os.path.ismount(ruta) and sh("fusermount3", "-u", ruta).returncode:
             systemctl("start", servicio(alias))
-            raise Fallo("La carpeta sigue en uso. Se ha vuelto a montar. No se ha borrado nada.")
+            raise Fallo("The folder is still in use. It was mounted again. Nothing was deleted.")
     elif os.path.ismount(ruta):
         sh("fusermount3", "-uz", ruta)
 
@@ -577,29 +578,29 @@ def cmd_remove(args):
     try:
         os.rmdir(ruta)
     except OSError:
-        print(f"Aviso: {ruta} no está vacía o no existe; no se borra.")
+        print(f"Warning: {ruta} is not empty or does not exist; it is not deleted.")
     if alias in remotos():
         sh(RCLONE, "config", "delete", alias)
     for sub in ("vfs", "vfsMeta"):
         shutil.rmtree(os.path.join(CACHE, sub, alias), ignore_errors=True)
     guardar_cuentas([c for c in leer_cuentas() if c[0] != alias])
-    log.warning("remove %s (%s): QUITADA%s", alias, email, " con --force (lo pendiente se ha perdido)" if force and motivos else "")
-    print(f"Cuenta '{alias}' quitada.")
-    print("Recuerda revocar el acceso en la propia cuenta: https://myaccount.google.com/permissions (app 'rclone').")
+    log.warning("remove %s (%s): REMOVED%s", alias, email, " with --force (pending items were lost)" if force and motivos else "")
+    print(f"Account '{alias}' removed.")
+    print("Remember to revoke access in the account itself: https://myaccount.google.com/permissions (app 'rclone').")
     return 0
 
 
 def cmd_list(_args):
     cuentas = leer_cuentas()
     if not cuentas:
-        print("No hay cuentas registradas.")
+        print("No accounts registered.")
         return 0
     for alias, _e in cuentas:
         proteger(alias)
     for alias, email in cuentas:
         e = estado_cuenta(alias, email, con_procesos=True)
         corta = e["ruta"].replace(HOME, "~", 1)
-        print(f"{email} -> {corta}  [{'activo' if e['activo'] else 'parado'}]  {texto_estado(e)}")
+        print(f"{email} -> {corta}  [{'active' if e['activo'] else 'stopped'}]  {texto_estado(e)}")
         for m in motivos_bloqueo(e):
             print("    - " + m)
         for nombre, pct in e["transfer"][:5]:
@@ -607,31 +608,44 @@ def cmd_list(_args):
     return 0
 
 
-def cmd_reconectar(args):
+def cmd_reconnect(args):
     if len(args) != 1:
-        raise Fallo("Uso: gdrive reconectar alias|correo")
+        raise Fallo("Usage: gdrive reconnect alias|email")
     cuenta = resolver(args[0])
     if not cuenta:
-        raise Fallo(f"No hay ninguna cuenta '{args[0]}'.")
+        raise Fallo(f"There is no account '{args[0]}'.")
     alias, email = cuenta
     cargar_cliente()
-    print(f">>> Se abrirá el navegador. Elige la cuenta: {email}")
+    print(f">>> The browser will open. Pick the account: {email}")
     r = subprocess.run([RCLONE, "config", "reconnect", f"{alias}:"], stdout=subprocess.DEVNULL)
     if r.returncode:
-        raise Fallo("No se pudo volver a autorizar.")
+        raise Fallo("Could not authorize again.")
     quitar_cliente_de_conf()
     otro = correo_de(alias)
     if otro and otro != email:
-        log.error("reconectar %s: se autorizó %s en vez de %s", alias, otro, email)
-        raise Fallo(f"Has autorizado {otro}, no {email}. Repite 'gdrive reconectar {alias}' eligiendo {email}.")
+        log.error("reconnect %s: %s was authorized instead of %s", alias, otro, email)
+        raise Fallo(f"You authorized {otro}, not {email}. Repeat 'gdrive reconnect {alias}' picking {email}.")
     systemctl("restart", servicio(alias))
-    log.info("reconectar %s (%s): autorizada de nuevo y montaje reiniciado", alias, email)
-    print(f"Listo: {email} vuelve a estar autorizada.")
+    log.info("reconnect %s (%s): authorized again and mount restarted", alias, email)
+    print(f"Done: {email} is authorized again.")
     return 0
 
 
-# ============================================================ icono en la barra
-def cmd_bandeja(_args):
+def cmd_pending(_args):
+    """For uninstall.sh: exit 1 if any account has pending or in-use items."""
+    hay = False
+    for alias, email in leer_cuentas():
+        motivos = motivos_bloqueo(estado_cuenta(alias, email, con_procesos=True))
+        if motivos:
+            hay = True
+            print(f"Account '{alias}' has pending or in-use items:")
+            for m in motivos:
+                print("  - " + m)
+    return 1 if hay else 0
+
+
+# ============================================================ tray icon
+def cmd_tray(_args):
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("AyatanaAppIndicator3", "0.1")
@@ -641,17 +655,17 @@ def cmd_bandeja(_args):
     REGISTRO_S = 30
     GRACIA_INICIO_S = 90
     AVISO_PENDIENTE_S = 10 * 60
-    AUTORIZACION_S = 60 * 60   # tras ver un error de autorización, marcarlo durante este tiempo
+    AUTORIZACION_S = 60 * 60   # after seeing an authorization error, keep the account flagged this long
     ICONOS = {"ok": "folder-remote-symbolic", "sync": "emblem-synchronizing-symbolic",
               "error": "dialog-warning-symbolic"}
 
     def notificar(titulo, cuerpo, icono="dialog-warning-symbolic"):
         nivel = logging.INFO if icono.startswith("dialog-information") else logging.WARNING
-        log.log(nivel, "Aviso: %s | %s", titulo, cuerpo.replace("\n", " "))
+        log.log(nivel, "Notice: %s | %s", titulo, cuerpo.replace("\n", " "))
         try:
             subprocess.Popen(["notify-send", "-a", "Google Drive", "-i", icono, titulo, cuerpo])
         except OSError:
-            log.error("No se pudo mostrar la notificación (notify-send)")
+            log.error("Could not show the notification (notify-send)")
 
     class Bandeja(Gtk.Application):
         def __init__(self):
@@ -663,7 +677,7 @@ def cmd_bandeja(_args):
             self.avisos = {}
             self.pendiente_desde = {}
             self.ultimo = []
-            self.sin_autorizacion_hasta = {}  # alias -> instante (monotonic)
+            self.sin_autorizacion_hasta = {}  # alias -> instant (monotonic)
             self.dedupe_reciente = {}
             self.nivel_anterior = {}
 
@@ -673,14 +687,14 @@ def cmd_bandeja(_args):
             self.ind = AI.Indicator.new(APP_ID, ICONOS["ok"], AI.IndicatorCategory.APPLICATION_STATUS)
             self.ind.set_status(AI.IndicatorStatus.ACTIVE)
             self.ind.set_title("Google Drive")
-            self.construir_menu([], "Google Drive: comprobando…")
-            log.info("Icono iniciado (cuentas: %s)", ", ".join(e for _a, e in leer_cuentas()) or "ninguna")
-            threading.Thread(target=self.trabajador, name="trabajador", daemon=True).start()
+            self.construir_menu([], "Google Drive: checking…")
+            log.info("Tray icon started (accounts: %s)", ", ".join(e for _a, e in leer_cuentas()) or "none")
+            threading.Thread(target=self.trabajador, name="worker", daemon=True).start()
 
         def do_activate(self):
             pass
 
-        # -- en segundo plano: consultar a rclone y leer el registro, sin bloquear la interfaz
+        # -- in the background: query rclone and read the log, without blocking the interface
         def trabajador(self):
             ultima_lectura = time.time()
             proxima_lectura = time.monotonic() + REGISTRO_S
@@ -709,8 +723,8 @@ def cmd_bandeja(_args):
                 lineas = (r.stdout or "").splitlines()
                 if hay_error_autorizacion(lineas):
                     if self.sin_autorizacion_hasta.get(alias, 0) <= time.monotonic():
-                        notificar(f"{email}: Google ha retirado el acceso",
-                                  f"Vuelve a autorizarla con: gdrive reconectar {alias}")
+                        notificar(f"{email}: Google has revoked access",
+                                  f"Authorize it again with: gdrive reconnect {alias}")
                     self.sin_autorizacion_hasta[alias] = time.monotonic() + AUTORIZACION_S
                 for carpeta in carpetas_con_duplicados(lineas):
                     clave = (alias, carpeta)
@@ -720,19 +734,19 @@ def cmd_bandeja(_args):
                     threading.Thread(target=self.deduplicar, args=(alias, email, carpeta), daemon=True).start()
 
         def deduplicar(self, alias, email, carpeta):
-            log.info("Duplicados detectados en %s:%s, deduplicando", alias, carpeta or "/")
+            log.info("Duplicates detected in %s:%s, deduplicating", alias, carpeta or "/")
             codigo, ren, bor, texto = deduplicar(alias, carpeta, recursivo=False)
-            sitio = carpeta or "la raíz"
+            sitio = carpeta or "the root"
             if codigo:
-                log.error("dedupe %s:%s falló (código %s): %s", alias, carpeta or "/", codigo, texto.strip()[-500:])
+                log.error("dedupe %s:%s failed (code %s): %s", alias, carpeta or "/", codigo, texto.strip()[-500:])
             if codigo:
-                notificar(f"Duplicados en {email}", f"No se pudieron renombrar los repetidos de {sitio}.")
+                notificar(f"Duplicates in {email}", f"Could not rename the duplicates in {sitio}.")
             elif ren or bor:
-                notificar(f"Duplicados en {email}",
-                          f"En {sitio}: {ren} renombrado(s) con -1, -2…; {bor} copia(s) idéntica(s) a la papelera de Drive.",
+                notificar(f"Duplicates in {email}",
+                          f"In {sitio}: {ren} renamed with -1, -2…; {bor} identical copy(ies) sent to the Drive trash.",
                           "dialog-information-symbolic")
 
-        # -- en la interfaz
+        # -- in the interface
         def aplicar(self, estados):
             self.ultimo = estados
             nivel, titulo = estado_global(estados)
@@ -743,7 +757,7 @@ def cmd_bandeja(_args):
                 self.construir_menu(estados, titulo)
             for e in estados:
                 if self.nivel_anterior.get(e["alias"]) != e["nivel"]:
-                    log.info("%s: %s -> %s (%s)", e["alias"], self.nivel_anterior.get(e["alias"], "inicio"),
+                    log.info("%s: %s -> %s (%s)", e["alias"], self.nivel_anterior.get(e["alias"], "start"),
                              e["nivel"], texto_estado(e))
                     self.nivel_anterior[e["alias"]] = e["nivel"]
             self.revisar_avisos(estados)
@@ -756,24 +770,24 @@ def cmd_bandeja(_args):
                 ya = self.avisos.setdefault(e["alias"], set())
                 if not e["montada"]:
                     if ahora - self.inicio > GRACIA_INICIO_S and "desmontada" not in ya:
-                        notificar(f"{e['email']} no está montada",
-                                  f"La carpeta {e['ruta']} no está conectada a Drive.\n"
-                                  f"Mira: journalctl --user -u {servicio(e['alias'])} -n 30")
+                        notificar(f"{e['email']} is not mounted",
+                                  f"The folder {e['ruta']} is not connected to Drive.\n"
+                                  f"Look at: journalctl --user -u {servicio(e['alias'])} -n 30")
                         ya.add("desmontada")
                 else:
                     ya.discard("desmontada")
                 if e["errores"]:
                     if "errores" not in ya:
-                        notificar(f"Errores al subir en {e['email']}",
-                                  f"{e['errores']} archivo(s) no se han podido subir; rclone lo sigue intentando.")
+                        notificar(f"Upload errors in {e['email']}",
+                                  f"{e['errores']} file(s) could not be uploaded; rclone keeps trying.")
                         ya.add("errores")
                 else:
                     ya.discard("errores")
                 if pendiente_de_subir(e):
                     desde = self.pendiente_desde.setdefault(e["alias"], ahora)
                     if ahora - desde > AVISO_PENDIENTE_S and "atascado" not in ya:
-                        notificar(f"Subidas pendientes en {e['email']}",
-                                  f"Hay archivos sin subir desde hace más de {AVISO_PENDIENTE_S // 60} minutos.")
+                        notificar(f"Pending uploads in {e['email']}",
+                                  f"There have been files waiting to upload for more than {AVISO_PENDIENTE_S // 60} minutes.")
                         ya.add("atascado")
                 else:
                     self.pendiente_desde.pop(e["alias"], None)
@@ -783,12 +797,12 @@ def cmd_bandeja(_args):
             hay = [e["email"] for e in estados if pendiente_de_subir(e)]
             if hay and not self.cookie:
                 self.cookie = self.inhibit(None, Gtk.ApplicationInhibitFlags.LOGOUT,
-                                           "Hay archivos de Google Drive sin subir: " + ", ".join(hay))
-                log.info("Aviso al apagar ACTIVADO (pendiente en: %s)", ", ".join(hay))
+                                           "There are Google Drive files not uploaded yet: " + ", ".join(hay))
+                log.info("Shutdown warning ENABLED (pending in: %s)", ", ".join(hay))
             elif not hay and self.cookie:
                 self.uninhibit(self.cookie)
                 self.cookie = 0
-                log.info("Aviso al apagar retirado (todo subido)")
+                log.info("Shutdown warning removed (everything uploaded)")
 
         def construir_menu(self, estados, titulo):
             menu = Gtk.Menu()
@@ -797,7 +811,7 @@ def cmd_bandeja(_args):
             menu.append(cab)
             menu.append(Gtk.SeparatorMenuItem())
             if not estados and not titulo.endswith("…"):
-                vacio = Gtk.MenuItem(label="No hay cuentas (añádelas con: gdrive add)")
+                vacio = Gtk.MenuItem(label="No accounts (add them with: gdrive add)")
                 vacio.set_sensitive(False)
                 menu.append(vacio)
             for e in estados:
@@ -813,7 +827,7 @@ def cmd_bandeja(_args):
                     t.set_sensitive(False)
                     menu.append(t)
             menu.append(Gtk.SeparatorMenuItem())
-            salir = Gtk.MenuItem(label="Cerrar este icono")
+            salir = Gtk.MenuItem(label="Close this icon")
             salir.connect("activate", self.salir)
             menu.append(salir)
             menu.show_all()
@@ -822,43 +836,29 @@ def cmd_bandeja(_args):
         def salir(self, _w):
             if any(pendiente_de_subir(e) for e in self.ultimo):
                 d = Gtk.MessageDialog(message_type=Gtk.MessageType.WARNING,
-                                      buttons=Gtk.ButtonsType.OK_CANCEL, text="Hay archivos sin subir")
-                d.format_secondary_text("Se seguirán subiendo igual, pero sin este icono no habrá "
-                                        "avisos ni protección al apagar. ¿Cerrar el icono?")
+                                      buttons=Gtk.ButtonsType.OK_CANCEL, text="There are files not uploaded yet")
+                d.format_secondary_text("They will keep uploading anyway, but without this icon there will be no "
+                                        "notices or shutdown protection. Close the icon?")
                 r = d.run()
                 d.destroy()
                 if r != Gtk.ResponseType.OK:
                     return
-            log.info("Icono cerrado por el usuario")
+            log.info("Tray icon closed by the user")
             self.release()
             self.quit()
 
     return Bandeja().run([sys.argv[0]])
 
 
-def cmd_pendientes(_args):
-    """Para uninstall.sh: sale con 1 si alguna cuenta tiene algo pendiente o en uso."""
-    hay = False
-    for alias, email in leer_cuentas():
-        motivos = motivos_bloqueo(estado_cuenta(alias, email, con_procesos=True))
-        if motivos:
-            hay = True
-            print(f"La cuenta '{alias}' tiene cosas pendientes o en uso:")
-            for m in motivos:
-                print("  - " + m)
-    return 1 if hay else 0
-
-
 ORDENES = {"add": cmd_add, "remove": cmd_remove, "list": cmd_list,
-           "reconectar": cmd_reconectar, "bandeja": cmd_bandeja,
-           "pendientes": cmd_pendientes}
+           "reconnect": cmd_reconnect, "tray": cmd_tray, "pending": cmd_pending}
 
 
 def main(argv):
     if not argv or argv[0] not in ORDENES:
         print(__doc__.strip())
         return 1
-    iniciar_registro("bandeja" if argv[0] == "bandeja" else "cli")
+    iniciar_registro("tray" if argv[0] == "tray" else "cli")
     try:
         if argv[0] != "add":
             cargar_cliente(preguntar=False)
@@ -868,7 +868,7 @@ def main(argv):
         print(f"Error: {err}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nCancelado.")
+        print("\nCancelled.")
         return 130
 
 

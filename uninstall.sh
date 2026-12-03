@@ -1,47 +1,47 @@
 #!/usr/bin/env bash
-# Desinstala gdrive. Se niega si hay algo pendiente de subir (salvo --force).
+# Uninstalls gdrive. Refuses if anything is pending upload (unless --force).
 set -uo pipefail
 FORCE=
 [ "${1:-}" = "--force" ] && FORCE=--force
 G=~/.local/bin/gdrive
-preguntar() { read -r -p "$1 [s/N] " r; [ "$r" = s ] || [ "$r" = S ]; }
+ask() { read -r -p "$1 [y/N] " r; [ "$r" = y ] || [ "$r" = Y ]; }
 
 if [ -x "$G" ] && [ -z "$FORCE" ]; then
-    if ! "$G" pendientes; then
-        echo "No se ha quitado nada. Espera a que termine o usa: ./uninstall.sh --force (se pierde lo pendiente)."
+    if ! "$G" pending; then
+        echo "Nothing was removed. Wait for it to finish or use: ./uninstall.sh --force (pending items are lost)."
         exit 1
     fi
 fi
 
-BORRAR_CUENTAS=
-if preguntar "¿Borrar también las cuentas (tokens, caché y carpetas ~/Drive/...)? Si no, se conservan para reinstalar."; then
-    BORRAR_CUENTAS=1
+DELETE_ACCOUNTS=
+if ask "Also delete the accounts (tokens, cache and ~/Drive/... folders)? If not, they are kept for a reinstall."; then
+    DELETE_ACCOUNTS=1
 fi
 
-CUENTAS=~/.config/gdrive-cuentas/cuentas.txt
-if [ -f "$CUENTAS" ] && [ -x "$G" ]; then
-    while read -r -u 3 alias _correo; do
+ACCOUNTS=~/.config/gdrive-cuentas/cuentas.txt
+if [ -f "$ACCOUNTS" ] && [ -x "$G" ]; then
+    while read -r -u 3 alias _email; do
         [ -n "$alias" ] || continue
-        if [ -n "$BORRAR_CUENTAS" ]; then
-            "$G" remove "$alias" $FORCE || { echo "No se pudo quitar '$alias'. Se cancela."; exit 1; }
+        if [ -n "$DELETE_ACCOUNTS" ]; then
+            "$G" remove "$alias" $FORCE || { echo "Could not remove '$alias'. Cancelled."; exit 1; }
         else
             systemctl --user disable --now "rclone-drive@$alias.service"
         fi
-    done 3< "$CUENTAS"
+    done 3< "$ACCOUNTS"
 fi
 
-pkill -f "gdrive bandeja" 2>/dev/null
+pkill -f "gdrive tray" 2>/dev/null
 rm -f ~/.config/systemd/user/rclone-drive@.service \
       ~/.local/share/applications/es.silver.GdriveBandeja.desktop \
       ~/.config/autostart/es.silver.GdriveBandeja.desktop \
       ~/.local/share/icons/hicolor/scalable/apps/es.silver.GdriveBandeja.svg "$G"
 systemctl --user daemon-reload
 
-if [ -n "$BORRAR_CUENTAS" ]; then
-    if preguntar "¿Borrar también cliente.env (ID y secreto de Google Cloud) y el registro?"; then
+if [ -n "$DELETE_ACCOUNTS" ]; then
+    if ask "Also delete cliente.env (Google Cloud ID and secret) and the log?"; then
         rm -rf ~/.config/gdrive-cuentas ~/.local/state/gdrive
     fi
 fi
 
-echo "Desinstalado. No se ha tocado rclone ni los paquetes de apt."
-echo "Si ya no usas las cuentas, revoca el acceso en https://myaccount.google.com/permissions (app 'rclone')."
+echo "Uninstalled. rclone and the apt packages were not touched."
+echo "If you no longer use the accounts, revoke access at https://myaccount.google.com/permissions (app 'rclone')."
