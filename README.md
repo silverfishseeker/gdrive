@@ -1,46 +1,55 @@
 # gdrive
 
-Google Drive en Ubuntu con `rclone`: cada cuenta se monta en `~/Drive/<alias>` con caché (como el modo «streaming» de Windows), con un icono en la barra que avisa de subidas pendientes, errores y autorizaciones retiradas.
+Google Drive on Ubuntu using `rclone`: each account is mounted at `~/Drive/<alias>` with a cache (like the "streaming" mode of Google Drive for desktop on Windows), plus a tray icon that warns about pending uploads, errors and revoked authorizations.
 
-## Requisitos
-- Ubuntu con GNOME, `python3` y `systemd` de usuario.
-- **rclone ≥ 1.76 en `/usr/local/bin/rclone`** (el de `apt` es demasiado viejo; `install.sh` te dice cómo instalarlo).
-- Una app propia de Google Cloud (Drive API, cliente OAuth «Aplicación de escritorio», publicada «En producción»). `gdrive add` te pide el ID y el secreto **una sola vez** y los guarda en `~/.config/gdrive-cuentas/cliente.env` (permisos 600).
+## ⚠️ Disclaimer
 
-## Instalar / actualizar
+**This project was written entirely by an AI (Claude).** It has been tested only partially (see [Tests](#tests)) and **is not fully reliable**. It mounts remote storage, keeps OAuth tokens in plain text on disk, and can delete local cache and configuration files. Bugs could cause data loss, for example files that were never uploaded.
+
+- **Use it only if you understand what it does.** Read the code and the scripts before running them.
+- Keep backups of anything important.
+- It is provided **"as is", without warranty of any kind**. The author takes **no responsibility** for any damage, data loss or other consequences of using it. You use it at your own risk.
+
+## Requirements
+- Ubuntu with GNOME, `python3` and user-level `systemd`.
+- **rclone ≥ 1.76 at `/usr/local/bin/rclone`** (the `apt` package is too old; `install.sh` tells you how to install it).
+- Your own Google Cloud app (Drive API enabled, OAuth client of type "Desktop app", published "In production"). `gdrive add` asks for the client ID and secret **only once** and stores them in `~/.config/gdrive-cuentas/cliente.env` (permissions 600).
+
+## Install / update
 ```bash
 ./install.sh
 ```
-Es repetible: no toca cuentas ni tokens. Pide `sudo` solo para instalar paquetes de apt que falten.
+It can be run repeatedly and does not touch accounts or tokens. It asks for `sudo` only to install missing apt packages.
 
-## Uso
+## Usage
 ```bash
-gdrive add [alias]                    # añade la cuenta que elijas en el navegador
-gdrive list                           # cuentas, estado y pendientes
-gdrive reconectar alias|correo        # si Google retira el acceso
-gdrive remove alias|correo [--force]  # se niega si hay algo pendiente o en uso
+gdrive add [alias]                    # add the account you choose in the browser
+gdrive list                           # accounts, status and pending items
+gdrive reconectar alias|email         # re-authorize if Google revoked access
+gdrive remove alias|email [--force]   # refuses if something is pending or in use
 ```
-El registro está en `~/.local/state/gdrive/gdrive.log`.
+The program's messages are in Spanish. The log is at `~/.local/state/gdrive/gdrive.log`.
 
-## Desinstalar
+## Uninstall
 ```bash
-./uninstall.sh            # se niega si hay algo pendiente de subir
-./uninstall.sh --force    # pierde lo pendiente
+./uninstall.sh            # refuses if something is pending upload
+./uninstall.sh --force    # discards anything pending
 ```
-Pregunta si quieres borrar también cuentas y datos o conservarlos para reinstalar. No desinstala rclone ni paquetes de apt. Revoca el acceso en <https://myaccount.google.com/permissions>.
+It asks whether to also delete accounts and data, or keep them for a reinstall. It does not uninstall rclone or apt packages. Revoke access at <https://myaccount.google.com/permissions>.
 
-## Archivos del repositorio
-| Archivo | Va a |
+## Repository files
+| File | Installed to |
 |---|---|
 | `gdrive.py` | `~/.local/bin/gdrive` |
 | `rclone-drive@.service` | `~/.config/systemd/user/` |
-| `es.silver.GdriveBandeja.desktop` | `~/.local/share/applications/` y `~/.config/autostart/` |
+| `icons/es.silver.GdriveBandeja.svg` | `~/.local/share/icons/hicolor/scalable/apps/` |
+| `es.silver.GdriveBandeja.desktop` | `~/.local/share/applications/` and `~/.config/autostart/` |
 
-## Pruebas
+## Tests
 ```bash
 python3 -m unittest discover -s tests
 ```
-Cubren la lógica pura (estado, bloqueos, registro de rclone, edición de `rclone.conf`). El montaje FUSE, el icono y los avisos de apagado hay que probarlos a mano.
+They cover the pure logic only (status, blocking rules, rclone log parsing, `rclone.conf` editing). The FUSE mount, the tray icon, shutdown warnings and the install/uninstall scripts must be tested by hand.
 
-## Secretos
-`*.env`, `rclone.conf` y `claves_rclone.txt` están en `.gitignore`. Nunca los subas.
+## Secrets
+`*.env`, `rclone.conf` and `claves_rclone.txt` are in `.gitignore`. Never commit them.

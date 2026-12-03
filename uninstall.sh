@@ -33,7 +33,8 @@ fi
 pkill -f "gdrive bandeja" 2>/dev/null
 rm -f ~/.config/systemd/user/rclone-drive@.service \
       ~/.local/share/applications/es.silver.GdriveBandeja.desktop \
-      ~/.config/autostart/es.silver.GdriveBandeja.desktop "$G"
+      ~/.config/autostart/es.silver.GdriveBandeja.desktop \
+      ~/.local/share/icons/hicolor/scalable/apps/es.silver.GdriveBandeja.svg "$G"
 systemctl --user daemon-reload
 
 if [ -n "$BORRAR_CUENTAS" ]; then

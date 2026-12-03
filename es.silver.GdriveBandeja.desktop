@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Google Drive (icono)
+Name=Silver Gdrive
 Comment=Estado de las cuentas de Google Drive montadas con rclone
 Exec=@HOME@/.local/bin/gdrive bandeja
-Icon=folder-remote
+Icon=es.silver.GdriveBandeja
 Terminal=false
 Categories=Network;FileTransfer;

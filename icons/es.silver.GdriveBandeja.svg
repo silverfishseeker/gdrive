@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="fondo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f8cff"/>
+      <stop offset="1" stop-color="#1c4fd1"/>
+    </linearGradient>
+    <linearGradient id="nube" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dbe6ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#fondo)"/>
+  <!-- nube -->
+  <path d="M42 86a17 17 0 0 1-1-34 26 26 0 0 1 49 6 14 14 0 0 1-2 28z" fill="url(#nube)"/>
+  <!-- flecha de sincronización -->
+  <path d="M64 58v22m0 0-9-9m9 9 9-9" fill="none" stroke="#1c4fd1" stroke-width="7"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="44" y="94" width="40" height="7" rx="3.5" fill="#ffffff" opacity=".85"/>
+</svg>

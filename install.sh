@@ -42,6 +42,8 @@ if [ "${#FALTAN[@]}" -gt 0 ]; then
 fi
 
 # --- archivos
+install -d ~/.local/share/icons/hicolor/scalable/apps
+install -m 644 "$AQUI/icons/es.silver.GdriveBandeja.svg" ~/.local/share/icons/hicolor/scalable/apps/
 install -d ~/.local/bin ~/.config/systemd/user ~/.local/share/applications ~/.config/autostart
 install -m 755 "$AQUI/gdrive.py" ~/.local/bin/gdrive
 CAMBIO_SERVICIO=
@@ -57,7 +59,10 @@ systemctl --user daemon-reload
 if pgrep -f "gdrive bandeja" >/dev/null; then
     echo "El icono ya está en marcha; se verá la versión nueva al reiniciarlo (o al volver a iniciar sesión)."
 elif [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
-    nohup ~/.local/bin/gdrive bandeja >/dev/null 2>&1 &
+    # Entorno limpio: si se ejecuta desde una terminal de VS Code (snap), sus variables hacen abortar a GTK.
+    setsid env -u GSETTINGS_SCHEMA_DIR -u GTK_EXE_PREFIX -u GTK_PATH -u GTK_IM_MODULE_FILE -u GTK_MODULES \
+        -u LOCPATH -u XDG_DATA_DIRS XDG_DATA_DIRS="${XDG_DATA_DIRS_VSCODE_SNAP_ORIG:-/usr/share/ubuntu:/usr/share/gnome:/usr/local/share/:/usr/share/}" \
+        ~/.local/bin/gdrive bandeja >/dev/null 2>&1 < /dev/null &
     echo "Icono arrancado."
 fi
 
