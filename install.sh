@@ -57,8 +57,8 @@ cp ~/.local/share/applications/es.silver.GdriveBandeja.desktop ~/.config/autosta
 systemctl --user daemon-reload
 
 # --- tray icon (restarted so it runs the installed version)
-pkill -f "gdrive bandeja" 2>/dev/null || true   # leftover from the old Spanish command name
-pkill -f "gdrive tray" 2>/dev/null || true
+pkill -f "^python3 .*/gdrive bandeja$" 2>/dev/null || true   # leftover from the old Spanish command name
+pkill -f "^python3 .*/gdrive tray$" 2>/dev/null || true
 sleep 1
 if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then
     # Clean environment: from a VS Code (snap) terminal, its variables make GTK abort.

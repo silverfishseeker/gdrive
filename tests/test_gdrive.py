@@ -158,12 +158,25 @@ class TestPapelera(Base):
         self.assertEqual(self.llamadas, [(f"a:{self.nombre}/files/dir", False)])
 
     def test_no_repite_el_mismo_elemento(self):
-        os.makedirs(os.path.join(self.files, "dir"))
-        for t in (0, 3, 6, 9):  # the mount may still list it for a while (rclone's view lags)
+        os.makedirs(os.path.join(self.files, "dir"))   # the fake purge leaves it listed, like a stale view
+        for t in (0, 3, 6, 9):
             self.p.revisar("a", t)
-        self.assertEqual(len(self.llamadas), 1)
-        self.p.revisar("a", 100)
-        self.assertEqual(len(self.llamadas), 2)
+        carpetas = [c for c in self.llamadas if not c[1]]
+        self.assertEqual(len(carpetas), 1)
+
+    def test_vista_atrasada_no_impide_quitar_la_carpeta_vacia(self):
+        """The mount may keep listing an item that was already sent; .Trash must still be removed."""
+        os.makedirs(os.path.join(self.files, "dir"))
+        for t in (0, 3, 6, 40, 45):
+            self.p.revisar("a", t)
+        self.assertIn((f"a:{self.nombre}", True), self.llamadas)
+
+    def test_ya_no_existe_no_es_error(self):
+        p = self.g.Papelera(purgar=lambda r, permanente=False: (True, ""))
+        open(os.path.join(self.files, "x"), "w").close()
+        p.revisar("a", 0)
+        os.remove(os.path.join(self.files, "x"))     # it vanished between listing and removing
+        self.assertEqual(p._enviar("a", self.nombre, "x", os.path.join(self.files, "x")), False)
 
     def test_quita_la_carpeta_vacia_tras_un_rato(self):
         self.p.revisar("a", 0)
@@ -190,6 +203,16 @@ class TestPapelera(Base):
         nueva.revisar("a", 0)
         self.assertEqual(nueva.revisar("a", 3), 2)
         self.assertEqual(os.listdir(self.files), [])
+
+    def test_purge_de_algo_que_ya_no_existe_es_exito(self):
+        import types
+        casos = [(3, ""), (1, "failed to remove directories: stat /x: no such file or directory"),
+                 (1, "directory not found")]
+        for codigo, texto in casos:
+            self.g.sh = lambda *a, c=codigo, e=texto, **k: types.SimpleNamespace(returncode=c, stdout="", stderr=e)
+            self.assertTrue(self.g.Papelera._purgar("a:x")[0], (codigo, texto))
+        self.g.sh = lambda *a, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="permission denied")
+        self.assertFalse(self.g.Papelera._purgar("a:x")[0])
 
     def test_sin_carpeta_no_hace_nada(self):
         import shutil

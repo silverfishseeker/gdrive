@@ -651,19 +651,39 @@ class Papelera:
     Drive. It keeps no state that matters (the pending work is the folder itself), so after an
     interruption the next pass simply continues."""
     VACIA_S = 30     # quiet time before the empty .Trash folder is removed from Drive
-    REPETIR_S = 90   # do not retry the same item sooner (rclone's view of Drive lags by one poll)
+    REPETIR_S = 90   # rclone's view of Drive may lag: items already sent are ignored for this long
 
     def __init__(self, purgar=None):
         self.purgar = purgar or self._purgar
         self.visto = {}
-        self.hecho = {}
+        self.intento = {}     # (alias, name) -> last attempt
+        self.resuelto = {}    # (alias, name) -> when it was sent successfully
         self.vacia_desde = {}
 
     @staticmethod
     def _purgar(remoto, permanente=False):
         cmd = [RCLONE, "purge"] + (["--drive-use-trash=false"] if permanente else []) + [remoto]
         r = sh(*cmd)
-        return r.returncode == 0, (r.stderr or "").strip()[-300:]
+        err = (r.stderr or "").strip()[-300:]
+        # "not found" (exit code 3, or the text, which varies by backend): already gone, which is what we wanted
+        gone = r.returncode == 3 or re.search(r"not found|no such file", err, re.IGNORECASE) is not None
+        return r.returncode == 0 or gone, err
+
+    def _enviar(self, alias, nombre, e, ruta):
+        """Send one item to the Drive trash. Returns True if it was really sent now."""
+        try:
+            if os.path.isdir(ruta) and not os.path.islink(ruta):
+                ok, err = self.purgar(f"{alias}:{nombre}/files/{e}")  # the folder goes as one unit
+                if not ok:
+                    raise OSError(err)
+            else:
+                os.remove(ruta)  # through the mount: rclone sends it to the Drive trash
+            return True
+        except FileNotFoundError:
+            return False  # already gone (stale view)
+        except OSError as ex:
+            log.error("Trash: could not send %s:%s to the Drive trash: %s", alias, e, ex)
+            return None
 
     def revisar(self, alias, ahora=None):
         """One pass for one mounted account. Returns how many items were sent to the Drive trash."""
@@ -676,11 +696,15 @@ class Papelera:
             return 0
         archivos = os.path.join(raiz, "files")
         try:
-            entradas = sorted(os.listdir(archivos))
+            todas = sorted(os.listdir(archivos))
         except OSError:
-            entradas = []
-        if len(self.hecho) > 1000:
-            self.hecho = {k: t for k, t in self.hecho.items() if ahora - t < self.REPETIR_S}
+            todas = []
+        for d in (self.intento, self.resuelto):
+            if len(d) > 1000:
+                for k in [k for k, t in d.items() if ahora - t >= self.REPETIR_S]:
+                    del d[k]
+        # what still counts as pending: not already sent successfully a moment ago
+        entradas = [e for e in todas if ahora - self.resuelto.get((alias, e), -1e9) >= self.REPETIR_S]
 
         if entradas:
             self.vacia_desde.pop(alias, None)
@@ -691,28 +715,22 @@ class Papelera:
             n = 0
             for e in entradas:
                 clave = (alias, e)
-                if ahora - self.hecho.get(clave, -1e9) < self.REPETIR_S:
+                if ahora - self.intento.get(clave, -1e9) < self.REPETIR_S:
                     continue
-                self.hecho[clave] = ahora
-                ruta = os.path.join(archivos, e)
-                try:
-                    if os.path.isdir(ruta) and not os.path.islink(ruta):
-                        ok, err = self.purgar(f"{alias}:{nombre}/files/{e}")  # the folder goes as one unit
-                        if not ok:
-                            raise OSError(err)
-                    else:
-                        os.remove(ruta)  # through the mount: rclone sends it to the Drive trash
+                self.intento[clave] = ahora
+                r = self._enviar(alias, nombre, e, os.path.join(archivos, e))
+                if r is not None:
+                    self.resuelto[clave] = ahora
+                if r:
                     n += 1
-                except OSError as ex:
-                    log.error("Trash: could not send %s:%s to the Drive trash: %s", alias, e, ex)
             if n:
                 log.info("Trash: %d item(s) of %s sent to the Drive trash", n, alias)
             return n
 
         self.visto.pop(alias, None)
         desde = self.vacia_desde.setdefault(alias, ahora)
-        if ahora - desde >= self.VACIA_S and ahora - self.hecho.get((alias, ""), -1e9) >= self.REPETIR_S:
-            self.hecho[(alias, "")] = ahora
+        if ahora - desde >= self.VACIA_S and ahora - self.intento.get((alias, ""), -1e9) >= self.REPETIR_S:
+            self.intento[(alias, "")] = ahora
             ok, err = self.purgar(f"{alias}:{nombre}", permanente=True)
             if ok:
                 log.info("Trash: the empty %s folder was removed from Drive %s", nombre, alias)

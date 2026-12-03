@@ -30,7 +30,7 @@ if [ -f "$ACCOUNTS" ] && [ -x "$G" ]; then
     done 3< "$ACCOUNTS"
 fi
 
-pkill -f "gdrive tray" 2>/dev/null
+pkill -f "^python3 .*/gdrive tray$" 2>/dev/null
 rm -f ~/.config/systemd/user/rclone-drive@.service \
       ~/.local/share/applications/es.silver.GdriveBandeja.desktop \
       ~/.config/autostart/es.silver.GdriveBandeja.desktop \

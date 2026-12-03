@@ -1,0 +1,29 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Tests: all",
+            "type": "shell",
+            "command": "python3 -m unittest discover -s tests -v",
+            "group": { "kind": "test", "isDefault": true },
+            "presentation": { "panel": "dedicated", "clear": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "Tests: fast (unit only)",
+            "type": "shell",
+            "command": "python3 -m unittest discover -s tests -p test_gdrive.py -v",
+            "group": "test",
+            "presentation": { "panel": "dedicated", "clear": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "Tests: integration (Docker)",
+            "type": "shell",
+            "command": "python3 -m unittest discover -s tests -p test_integration.py -v",
+            "group": "test",
+            "presentation": { "panel": "dedicated", "clear": true },
+            "problemMatcher": []
+        }
+    ]
+}

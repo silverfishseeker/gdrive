@@ -49,10 +49,20 @@ It asks whether to also delete accounts and data, or keep them for a reinstall. 
 | `es.silver.GdriveBandeja.desktop` | `~/.local/share/applications/` and `~/.config/autostart/` |
 
 ## Tests
-```bash
-python3 -m unittest discover -s tests
-```
-They cover the pure logic only (status, blocking rules, rclone log parsing, `rclone.conf` editing). The FUSE mount, the tray icon, shutdown warnings and the install/uninstall scripts must be tested by hand.
+Everything is plain `unittest`, so VS Code's Testing panel finds and runs it (install the recommended **Python** extension; the settings are in `.vscode/`).
+
+| What | Command | Time |
+|---|---|---|
+| Unit tests (pure logic: status, blocking rules, rclone log parsing, `rclone.conf` editing, trash handling) | `python3 -m unittest discover -s tests -p test_gdrive.py -v` | seconds |
+| Integration tests in a disposable Docker container | `python3 -m unittest discover -s tests -p test_integration.py -v` | ~10 min |
+| Everything | `python3 -m unittest discover -s tests -v` | ~10 min |
+
+In VS Code: open the Testing panel and press "Run Tests", or use **Terminal > Run Test Task** (tasks "Tests: all", "Tests: fast (unit only)" and "Tests: integration (Docker)"). Each integration scenario starts from a clean state, so you can run any of them alone.
+
+### The disposable test environment
+`tests/dockerenv.py` builds `tests/docker/Dockerfile` (Ubuntu 26.04 with systemd and a user session, rclone downloaded from rclone.org), starts a container, copies the repo into it and removes the container at the end. The scenarios run `install.sh`, `gdrive` and `uninstall.sh` against **fake clouds** (a local WebDAV server and a plain folder), so no Google account is needed. They cover install/reinstall, network loss, `remove`, uninstall/reinstall and the trash handling, including killing the tray icon half-way.
+
+Needs Docker and your user in the `docker` group. The container is `--privileged` (systemd, FUSE and cutting the network need it), so use it only for this. `GDRIVE_NO_DOCKER=1` skips the integration tests, and they skip themselves if Docker is not usable. It cannot test the Google-specific parts, the real GNOME shutdown dialog or the tray icon being visible. Leftover `gdrive-test-*` containers (e.g. after stopping a run) are removed on the next run.
 
 ## Secrets
 `*.env`, `rclone.conf` and `claves_rclone.txt` are in `.gitignore`. Never commit them.
