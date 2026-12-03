@@ -10,10 +10,23 @@ Google Drive on Ubuntu using `rclone`: each account is mounted at `~/Drive/<alia
 - Keep backups of anything important.
 - It is provided **"as is", without warranty of any kind**. The author takes **no responsibility** for any damage, data loss or other consequences of using it. You use it at your own risk.
 
+Released under the [MIT License](LICENSE).
+
 ## Requirements
 - Ubuntu with GNOME, `python3` and user-level `systemd`.
 - **rclone ≥ 1.76 at `/usr/local/bin/rclone`** (the `apt` package is too old; `install.sh` tells you how to install it).
-- Your own Google Cloud app (Drive API enabled, OAuth client of type "Desktop app", published "In production"). `gdrive add` asks for the client ID and secret **only once** and stores them in `~/.config/gdrive-cuentas/cliente.env` (permissions 600).
+- **Your own Google Cloud app** (see [below](#your-own-google-cloud-app)). `gdrive add` asks for its client ID and secret **only once** and stores them in `~/.config/gdrive-cuentas/cliente.env` (permissions 600).
+
+## Your own Google Cloud app
+Google requires every program that reads a Drive to authenticate through an OAuth app. **Create your own; do not reuse anyone else's** (not the author's, not rclone's shared one, which is being retired). That app, its client ID and its secret identify *you* to Google and carry your quota, so they must never be shared or committed to a repository.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Google Drive API**.
+2. Under *Google Auth Platform*, set up the consent screen as **External** and give the app **your own name**. Do not call it "rclone" or reuse a name that is not yours. Google asks for a home page and a privacy policy URL to publish it; any page of yours will do.
+3. Under *Data access*, add the scope `https://www.googleapis.com/auth/drive`.
+4. Set the publishing status to **In production**. In "Testing" mode the tokens expire after a week.
+5. Create an **OAuth client of type "Desktop app"** and copy its client ID and secret. `gdrive add` will ask for them the first time.
+
+You will see "Google hasn't verified this app" when authorizing. That is expected for a personal app (verification is only needed beyond 100 users): *Advanced > Go to (your app name)*. Organization accounts (work or university) may block external apps.
 
 ## Install / update
 ```bash
