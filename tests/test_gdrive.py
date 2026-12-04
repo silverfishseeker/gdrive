@@ -214,6 +214,23 @@ class TestPapelera(Base):
         self.g.sh = lambda *a, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="permission denied")
         self.assertFalse(self.g.Papelera._purgar("a:x")[0])
 
+    def test_un_error_al_listar_no_se_toma_por_carpeta_vacia(self):
+        """A failed listing must never lead to the permanent removal of .Trash-<uid>."""
+        import errno
+        original = os.listdir
+
+        def roto(ruta):
+            if ruta.endswith("files"):
+                raise OSError(errno.EIO, "Input/output error")
+            return original(ruta)
+        os.listdir = roto
+        try:
+            for t in (0, 40, 80, 120):
+                self.assertEqual(self.p.revisar("a", t), 0)
+        finally:
+            os.listdir = original
+        self.assertEqual(self.llamadas, [])
+
     def test_sin_carpeta_no_hace_nada(self):
         import shutil
         shutil.rmtree(os.path.join(self.montaje, self.nombre))

@@ -697,8 +697,10 @@ class Papelera:
         archivos = os.path.join(raiz, "files")
         try:
             todas = sorted(os.listdir(archivos))
-        except OSError:
+        except FileNotFoundError:
             todas = []
+        except OSError:
+            return 0  # cannot tell what is inside (e.g. a transient I/O error): never assume "empty"
         for d in (self.intento, self.resuelto):
             if len(d) > 1000:
                 for k in [k for k, t in d.items() if ahora - t >= self.REPETIR_S]:
